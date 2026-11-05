@@ -6,7 +6,7 @@
 
 一轮任务跑完时，**大肥鱼**会从屏幕右下角跳出来，递上一张手写风的提醒卡片。
 
-![桌面上的提醒](docs/desktop.png)
+![桌面上的提醒](https://raw.githubusercontent.com/1583477320/dsh-task-pet/main/docs/desktop.png)
 
 - **窗口内卡片**：DSH 里任何一个会话从「运行中」变成「空闲」，卡片从窗口右下角弹出来，带她的小动作
 - **桌面上也有**：每一轮结束时，host 半边用一个无边框、置顶、不抢焦点的窗口在**屏幕右下角**画同一张卡——徽章、标题、正文、用时、两个按钮、右上角关闭，布局和窗口里那张一致；点卡片空白处不会关，只有按钮起作用
@@ -18,7 +18,7 @@
 
 窗口里那张卡长这样：
 
-![窗口内卡片](docs/inapp.png)
+![窗口内卡片](https://raw.githubusercontent.com/1583477320/dsh-task-pet/main/docs/inapp.png)
 
 角色形象来自开源桌宠 **[大肥鱼 Dafeiyu](https://github.com/bauerelizabeth07139/dsh-pet-dafeiyu)**（MIT），立绘按原画等比缩放后内联在 `client.js` 里，插件运行时**不请求任何外部资源**。
 
