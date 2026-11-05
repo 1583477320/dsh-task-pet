@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>dsh-task-pet harness</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body {
+    background:
+      radial-gradient(120% 90% at 18% 0%, #fff6e6 0%, #ffeeda 45%, #ffe3c6 100%);
+    font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    color: #3b2e28;
+  }
+  .desk {
+    position: fixed; inset: 8% 18%;
+    background: #fffdf8;
+    border: 2.5px solid #3b2e28;
+    border-radius: 22px;
+    box-shadow: 0 30px 60px -30px rgba(80,50,30,.55);
+    opacity: .5;
+  }
+</style>
+</head>
+<body>
+<div class="desk"></div>
+<script>
+  // --- 假的 loader：把插件工厂拦下来，等会儿手动 apply ---
+  window.__ModuleLoader__ = {
+    load(entry) { window.__PET_FACTORY__ = entry.factory },
+  }
+</script>
+<script src="../client.js"></script>
+<script>
+  (function () {
+    const params = new URLSearchParams(location.search)
+    const mode = params.get('mode') || 'success'
+    const capture = params.has('capture')
+
+    if (capture) {
+      const style = document.createElement('style')
+      style.textContent = '.dtp,.dtp *{animation:none!important;transition:none!important}'
+        + '.dtp{visibility:visible!important;opacity:1!important;pointer-events:auto!important}'
+      document.head.appendChild(style)
+    }
+
+    const listeners = new Set()
+    let snapshot = {
+      ids: ['s1'],
+      byId: {
+        s1: {
+          id: 's1',
+          title: '整理本周代码提交，生成周报',
+          running: false,
+          blank: false,
+          updatedAt: Date.now(),
+        },
+      },
+      projectionsBySession: {},
+    }
+    const list = {
+      getSnapshot: () => snapshot,
+      subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+    }
+    const emit = () => { for (const fn of listeners) fn(snapshot) }
+
+    const ctx = {
+      sessions: { list },
+      effect(fn) { const dispose = fn(); return () => { if (typeof dispose === 'function') dispose() } },
+      uiWorkspace: { openSession(id) { console.log('open session', id) } },
+    }
+
+    const plugin = window.__PET_FACTORY__(() => undefined)
+    plugin.apply(ctx)
+
+    const patch = (next) => { snapshot = { ...snapshot, byId: { ...snapshot.byId, s1: { ...snapshot.byId.s1, ...next } } }; emit() }
+
+    setTimeout(() => patch({ running: true }), 150)
+    setTimeout(() => {
+      patch({
+        running: false,
+        projectionValues: {
+          taskPet: {
+            turn: 7,
+            active: false,
+            startedAt: Date.now() - 72000,
+            endedAt: Date.now(),
+            endKind: mode === 'fail' ? 'error' : mode === 'aborted' ? 'aborted' : 'completed',
+            error: mode === 'fail' ? 'Exit code 1: npm test 有 2 个用例失败' : null,
+            lastText: '周报已经生成好了：本周 23 个提交、4 个修复，附件在同目录的 周报-2026W45.docx。',
+            duration: 72000,
+          },
+        },
+      })
+    }, 700)
+  })()
+</script>
+</body>
+</html>

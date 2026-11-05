@@ -1,0 +1,64 @@
+{
+  "name": "dsh-task-pet",
+  "version": "0.1.0",
+  "description": "任务跑完时，桌宠「大肥鱼」跳出来报信的提醒卡片：窗口内一张、屏幕右下角一张，成功/出错/中止三种表情。A task-finished reminder card starring the open-source Dafeiyu desktop pet, for DeepSeek Harness.",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "pet-window.ps1",
+    "icon.svg",
+    "build.mjs",
+    "src",
+    "assets",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "client-plugin",
+    "pet",
+    "desktop-pet",
+    "notification",
+    "task"
+  ],
+  "license": "MIT",
+  "author": "zhuyuelei",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/1583477320/dsh-task-pet.git"
+  },
+  "homepage": "https://github.com/1583477320/dsh-task-pet#readme",
+  "bugs": {
+    "url": "https://github.com/1583477320/dsh-task-pet/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "os": [
+    "win32"
+  ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

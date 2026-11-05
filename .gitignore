@@ -1,0 +1,5 @@
+node_modules/
+*.log
+test/.profile/
+test/shot-*.png
+.DS_Store
