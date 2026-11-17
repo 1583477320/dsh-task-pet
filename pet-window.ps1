@@ -19,6 +19,8 @@ using System.Runtime.InteropServices;
 public class FgWindow {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int n);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
@@ -44,8 +46,45 @@ function Get-ForegroundTitle {
   }
 }
 
+function Get-ForegroundProcessName {
+  try {
+    $hwnd = [FgWindow]::GetForegroundWindow()
+    $procId = 0
+    [void][FgWindow]::GetWindowThreadProcessId($hwnd, [ref]$procId)
+    $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if ($proc) { return $proc.ProcessName } else { return '' }
+  } catch {
+    return ''
+  }
+}
+
+# 标题或进程名任一命中就算 DSH 到了前台。
+# 桌面版两个都命中；浏览器里开的 DSH 标题是「xxx - DeepSeek …  Edge」，
+# 靠不住，那种情况由页面自己发信号（见 index.js 的 /hide 端口）。
 function Test-DshForeground {
-  return (Get-ForegroundTitle) -like '*DeepSeek Harness*'
+  if ((Get-ForegroundTitle) -like '*DeepSeek Harness*') { return $true }
+  if ((Get-ForegroundProcessName) -like 'DeepSeek Harness*') { return $true }
+  return $false
+}
+
+function Bring-DshToFront {
+  $targets = @()
+  try {
+    $targets = Get-Process -ErrorAction SilentlyContinue |
+      Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like 'DeepSeek Harness*' -or $_.MainWindowTitle -like '*DeepSeek Harness*') }
+  } catch {
+    $targets = @()
+  }
+  foreach ($target in $targets) {
+    try {
+      if ([FgWindow]::IsIconic($target.MainWindowHandle)) {
+        [void][FgWindow]::ShowWindow($target.MainWindowHandle, 9)
+      }
+      [void][FgWindow]::SetForegroundWindow($target.MainWindowHandle)
+    } catch {
+      # 换下一个候选
+    }
+  }
 }
 
 Write-Log "start payload=[$PayloadPath]"
@@ -244,17 +283,10 @@ $close = { $window.Close() }
 $window.FindName('CloseBtn').Add_MouseLeftButtonUp($close)
 $window.FindName('GhostBtn').Add_MouseLeftButtonUp($close)
 
-# 打开会话：把 DSH 提到前面（切到它所在的窗口），然后收起卡片
+# 打开会话：把 DSH 提到前面，然后立刻收起卡片（不用再手动关）
 $window.FindName('PrimaryBtn').Add_MouseLeftButtonUp({
-  try {
-    $target = Get-Process | Where-Object { $_.MainWindowTitle -like '*DeepSeek Harness*' } | Select-Object -First 1
-    if ($target) {
-      [void][FgWindow]::ShowWindow($target.MainWindowHandle, 9)
-      [void][FgWindow]::SetForegroundWindow($target.MainWindowHandle)
-    }
-  } catch {
-    # 找不到窗口就只收起卡片
-  }
+  Bring-DshToFront
+  Write-Log 'open-session clicked, closing'
   $window.Close()
 })
 

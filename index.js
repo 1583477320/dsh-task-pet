@@ -14,6 +14,7 @@
 
 import { spawn } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +57,17 @@ let lastWindow = null
 let lastAt = 0
 
 /**
+ * Ports the focus bridge may listen on.
+ *
+ * The Client half pets these in order; the first one that answers becomes the
+ * one it keeps using. A fixed small list keeps both halves free of handshakes.
+ */
+const BRIDGE_PORTS = [47831, 47832, 47833]
+
+/** The bridge server once it is listening. */
+let bridge = null
+
+/**
  * Register the projection unit and the turn-end hook.
  *
  * @param ctx - Host plugin context; `sessionProjections` is guaranteed by inject.
@@ -86,6 +98,96 @@ export function apply(ctx, config) {
       console.error('[dsh-task-pet] desktop reminder failed', error)
     }
   })
+
+  // 页面自己说「我在前面了」——比猜窗口标题可靠，浏览器版和桌面版都适用
+  ctx.effect(() => startBridge(), 'task-pet: focus bridge')
+}
+
+/**
+ * Listen on a loopback port so the Client can retire the desktop card the
+ * moment the DSH page regains focus.
+ *
+ * `GET /hide` closes the window currently on screen. The server is bound to
+ * 127.0.0.1 only and lives on the plugin's fiber, so unloading the plugin
+ * releases the port.
+ *
+ * @returns disposer that stops the server.
+ */
+function startBridge() {
+  let index = 0
+
+  const listen = () => {
+    if (index >= BRIDGE_PORTS.length) {
+      console.warn('[dsh-task-pet] focus bridge unavailable; relying on window title polling')
+      return
+    }
+    const port = BRIDGE_PORTS[index]
+
+    const server = createServer((req, res) => {
+      // 页面可能来自 dsh-app:// 或 http://127.0.0.1:xxxx，跨域要放行
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', '*')
+      res.setHeader('Access-Control-Max-Age', '600')
+      res.setHeader('Cache-Control', 'no-store')
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204)
+        res.end()
+        return
+      }
+
+      const path = (req.url || '/').split('?')[0]
+      if (path === '/hide') {
+        hideWindow()
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+        res.end('ok')
+        return
+      }
+      if (path === '/ping') {
+        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+        res.end('dsh-task-pet')
+        return
+      }
+
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('not found')
+    })
+
+    server.on('error', () => {
+      index += 1
+      listen()
+    })
+
+    server.listen(port, '127.0.0.1', () => {
+      bridge = server
+    })
+  }
+
+  listen()
+
+  return () => {
+    if (bridge !== null) {
+      try {
+        bridge.close()
+      } catch {
+        /* 已经关了 */
+      }
+      bridge = null
+    }
+  }
+}
+
+/** Close the desktop card that is currently on screen, if any. */
+function hideWindow() {
+  if (lastWindow === null) return
+  const child = lastWindow
+  lastWindow = null
+  try {
+    child.kill()
+  } catch {
+    /* 已经退出了 */
+  }
 }
 
 /**
@@ -190,13 +292,7 @@ function showWindow(payload) {
   }
 
   try {
-    if (lastWindow !== null) {
-      try {
-        lastWindow.kill()
-      } catch {
-        /* 已经退出了 */
-      }
-    }
+    hideWindow()
     const child = spawn(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-File', WINDOW_SCRIPT, PAYLOAD_FILE],

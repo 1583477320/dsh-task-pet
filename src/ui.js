@@ -10,6 +10,9 @@ window.__ModuleLoader__.load({
     const STYLE_ID = 'dsh-task-pet/pet.css'
     const STYLE_SELECTOR = 'style[data-plugin-css="' + STYLE_ID + '"]'
     const SOUND_KEY = 'dsh-task-pet:sound'
+
+    /** 与 host 半边约定的本地端口；谁先应答就记住谁。 */
+    const BRIDGE_PORTS = [47831, 47832, 47833]
     const AUTO_HIDE_MS = 13000
 
     // 原画里 idle / blink 朝左，其余朝右；统一翻成面向卡片。
@@ -416,6 +419,50 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // ------------------------------------------------------------ 收起桌面卡
+
+    /** 已经应答过的端口，避免每回都挨个试一遍。 */
+    let bridgePort = 0
+    let bridgeAt = 0
+
+    /**
+     * 告诉 host「DSH 页面已经在前面了」，让它收起桌面右上角那张卡。
+     *
+     * 桌面版靠窗口标题猜前台并不可靠（浏览器里开的 DSH 根本没有那个标题），
+     * 所以由页面自己发信号：无论你点任务栏、点托盘、还是从浏览器切回这个
+     * 标签页，只要页面重新拿到焦点就会通知一次。
+     */
+    function retireDesktopCard() {
+      if (typeof fetch !== 'function') return
+      const now = Date.now()
+      if (now - bridgeAt < 600) return
+      bridgeAt = now
+
+      const ask = (port) =>
+        fetch('http://127.0.0.1:' + port + '/hide', {
+          mode: 'no-cors',
+          cache: 'no-store',
+          keepalive: true,
+        })
+
+      if (bridgePort > 0) {
+        ask(bridgePort).catch(() => {
+          bridgePort = 0
+        })
+        return
+      }
+
+      const walk = (index) => {
+        if (index >= BRIDGE_PORTS.length) return
+        ask(BRIDGE_PORTS[index])
+          .then(() => {
+            bridgePort = BRIDGE_PORTS[index]
+          })
+          .catch(() => walk(index + 1))
+      }
+      walk(0)
+    }
+
     function scheduleHide(delay) {
       window.clearTimeout(ui.timer)
       if (!ui.root || ui.hover) return
@@ -606,16 +653,23 @@ window.__ModuleLoader__.load({
         const onKey = (event) => {
           if (event.key === 'Escape') hide()
         }
-        // 回到窗口时，如果卡片是趁看不见的时候弹的，重新给一段阅读时间
+        // 回到窗口时：桌面那张让位，窗口里这张重新给一段阅读时间
         const onVisibility = () => {
           if (isBackground()) return
+          retireDesktopCard()
           if (ui.root && ui.root.classList.contains('is-on')) scheduleHide(12000)
         }
+        const onFocus = () => retireDesktopCard()
+
         document.addEventListener('keydown', onKey)
         document.addEventListener('visibilitychange', onVisibility)
+        window.addEventListener('focus', onFocus)
+        // 页面刚加载完也可能有张卡留在屏幕上（比如刷新过）
+        retireDesktopCard()
         return () => {
           document.removeEventListener('keydown', onKey)
           document.removeEventListener('visibilitychange', onVisibility)
+          window.removeEventListener('focus', onFocus)
           window.clearTimeout(ui.timer)
           window.clearTimeout(ui.poseTimer)
           window.clearTimeout(ui.blinkTimer)
