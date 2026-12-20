@@ -1,7 +1,7 @@
-﻿{
+{
   "name": "dsh-task-pet",
-  "version": "0.1.1",
-  "description": "浠诲姟璺戝畬鏃讹紝妗屽疇銆屽ぇ鑲ラ奔銆嶈烦鍑烘潵鎶ヤ俊鐨勬彁閱掑崱鐗囷細绐楀彛鍐呬竴寮犮€佸睆骞曞彸涓嬭涓€寮狅紝鎴愬姛/鍑洪敊/涓涓夌琛ㄦ儏銆侫 task-finished reminder card starring the open-source Dafeiyu desktop pet, for DeepSeek Harness.",
+  "version": "0.1.2",
+  "description": "任务跑完时，桌宠「大肥鱼」跳出来报信的提醒卡片：窗口内一张、屏幕右下角一张，成功/出错/中止三种表情。A task-finished reminder card starring the open-source Dafeiyu desktop pet, for DeepSeek Harness.",
   "type": "module",
   "main": "index.js",
   "exports": {
