@@ -13,7 +13,7 @@
  */
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -34,6 +34,7 @@ const passthrough = { parse: (value) => value }
 /** Where the desktop window and its payload live. */
 const WORK_DIR = join(tmpdir(), 'dsh-task-pet')
 const PAYLOAD_FILE = join(WORK_DIR, 'payload.json')
+const STATUS_FILE = join(WORK_DIR, 'status.json')
 
 /** The WPF renderer, shipped next to this file. */
 const WINDOW_SCRIPT = fileURLToPath(new URL('pet-window.ps1', import.meta.url))
@@ -138,10 +139,33 @@ function startBridge() {
       }
 
       const path = (req.url || '/').split('?')[0]
+      const query = new URL(req.url || '/', 'http://127.0.0.1').searchParams
       if (path === '/hide') {
         hideWindow()
         res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
         res.end('ok')
+        return
+      }
+      if (path === '/desktop-status') {
+        const wantedSession = query.get('sessionId') || ''
+        const wantedEndedAt = Number(query.get('endedAt'))
+        let ready = false
+        let shown = false
+        try {
+          const status = JSON.parse(readFileSync(STATUS_FILE, 'utf8'))
+          if (
+            status &&
+            status.sessionId === wantedSession &&
+            Math.abs(Number(status.endedAt) - wantedEndedAt) <= 2
+          ) {
+            ready = true
+            shown = status.shown === true
+          }
+        } catch {
+          /* 桌面脚本还没写状态，Client 会稍后重试 */
+        }
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ ok: true, ready, shown }))
         return
       }
       if (path === '/ping') {
@@ -241,6 +265,8 @@ function handleEvent(session, event) {
 
   showWindow({
     mode,
+    sessionId: id,
+    endedAt: time,
     title: label ? '「' + clip(label, 18) + '」' + tailOf(mode) : '这一轮' + tailOf(mode),
     body: lastText.get(id) || fallbackOf(mode),
     meta: durationText(duration),

@@ -9,6 +9,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, Sys
 
 $ErrorActionPreference = 'Stop'
 $logFile = "$env:TEMP\dsh-task-pet\window.log"
+$statusFile = Join-Path (Split-Path -Parent $PayloadPath) 'status.json'
 
 # 前台窗口探测：DSH 切到前面时，桌面这张让位给窗口里那张
 if (-not ("FgWindow" -as [type])) {
@@ -87,17 +88,32 @@ function Bring-DshToFront {
   }
 }
 
+# ---- 数据 ---------------------------------------------------------------
+$raw = [IO.File]::ReadAllText($PayloadPath, [Text.Encoding]::UTF8)
+$data = $raw | ConvertFrom-Json
+
+$sessionKey = [string]$data.sessionId
+$endedKey = [string]$data.endedAt
+
+function Write-Status {
+  param([bool]$Shown)
+  try {
+    $flag = if ($Shown) { 'true' } else { 'false' }
+    $json = '{"sessionId":' + ($sessionKey | ConvertTo-Json -Compress) + ',"endedAt":' + $endedKey + ',"shown":' + $flag + '}'
+    [IO.File]::WriteAllText($statusFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+  } catch {
+    # 状态写不进去不影响提示卡本身
+  }
+}
+
 Write-Log "start payload=[$PayloadPath]"
 $startTitle = Get-ForegroundTitle
 Write-Log "fg=[$startTitle]"
 if (Test-DshForeground) {
+  Write-Status $false
   Write-Log 'dsh already in front, skip desktop card'
   exit 0
 }
-
-# ---- 数据 ---------------------------------------------------------------
-$raw = [IO.File]::ReadAllText($PayloadPath, [Text.Encoding]::UTF8)
-$data = $raw | ConvertFrom-Json
 
 $mode = if ($data.mode -in @('success', 'fail', 'aborted')) { $data.mode } else { 'success' }
 $title = [string]$data.title
@@ -250,6 +266,7 @@ Write-Log "window at $($window.Left),$($window.Top)"
 
 # 只有按钮和桌宠响应；点卡片空白处什么都不做（和窗口里那张一致）
 $window.Add_Loaded({
+  Write-Status $true
   $fade = New-Object System.Windows.Media.Animation.DoubleAnimation 0, 1, ([TimeSpan]::FromMilliseconds(220))
   $window.BeginAnimation([System.Windows.Window]::OpacityProperty, $fade)
 

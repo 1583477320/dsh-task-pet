@@ -419,6 +419,14 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function isForeground() {
+      try {
+        return document.visibilityState === 'visible' && document.hasFocus()
+      } catch {
+        return true
+      }
+    }
+
     // ------------------------------------------------------------ 收起桌面卡
 
     /** 已经应答过的端口，避免每回都挨个试一遍。 */
@@ -461,6 +469,52 @@ window.__ModuleLoader__.load({
           .catch(() => walk(index + 1))
       }
       walk(0)
+    }
+
+    /**
+     * 询问 host：这一轮结束时，桌面卡片到底有没有弹出来。
+     *
+     * 桌面卡片由 host 直接拉起（DSH 在后台时也来得及），页面这边的会话订阅
+     * 可能会晚一些才跑到这里。如果那 1 秒里用户已经切回 DSH，只看
+     * document.hasFocus() 会误判，于是又弹一张窗口内的卡——这就是「点回来
+     * 又弹一次」的来源。host 在桌面卡真正显示 / 决定不显示后会写一份状态，
+     * 这里拿到结果再决定要不要画窗口内的卡。
+     *
+     * 返回 true（桌面已展示）、false（桌面跳过了，应在窗口内展示）或 null
+     * （没有 bridge 或结果未知，退回看当前焦点）。
+     */
+    let desktopStatusPort = 0
+
+    async function desktopOutcome(sessionId, endedAt) {
+      if (!sessionId || !endedAt || typeof fetch !== 'function') return null
+      const url = (port) =>
+        'http://127.0.0.1:' + port + '/desktop-status?sessionId=' + encodeURIComponent(sessionId) + '&endedAt=' + encodeURIComponent(String(endedAt))
+
+      for (let attempt = 0; attempt < 14; attempt += 1) {
+        let reachable = false
+        const ports = desktopStatusPort
+          ? [desktopStatusPort].concat(BRIDGE_PORTS.filter((port) => port !== desktopStatusPort))
+          : BRIDGE_PORTS
+
+        for (const port of ports) {
+          try {
+            const response = await fetch(url(port), { cache: 'no-store' })
+            if (!response.ok) continue
+            const data = await response.json()
+            if (!data || data.ok !== true) continue
+            desktopStatusPort = port
+            reachable = true
+            if (data.ready) return data.shown === true
+            break
+          } catch {
+            if (desktopStatusPort === port) desktopStatusPort = 0
+          }
+        }
+
+        if (!reachable) return null
+        await new Promise((resolve) => window.setTimeout(resolve, 120))
+      }
+      return null
     }
 
     function scheduleHide(delay) {
@@ -567,20 +621,43 @@ window.__ModuleLoader__.load({
       return mirrored && typeof mirrored === 'object' ? mirrored : null
     }
 
-    function deliver(snapshot, id, row) {
+    let deliverySeq = 0
+
+    async function deliver(snapshot, id, row) {
+      const seq = ++deliverySeq
       const pv = projectionOf(snapshot, id)
       const endedAt = pv && typeof pv.endedAt === 'number' ? pv.endedAt : 0
       const fresh = endedAt > 0 && Math.abs(Date.now() - endedAt) < 20000
       const kind = fresh && typeof pv.endKind === 'string' ? pv.endKind : 'completed'
 
-      show({
-        mode: kind === 'error' ? 'fail' : kind === 'aborted' || kind === 'interrupted' ? 'aborted' : 'success',
+      const mode = kind === 'error' ? 'fail' : kind === 'aborted' || kind === 'interrupted' ? 'aborted' : 'success'
+      const payload = {
+        mode,
         sessionId: id,
         title: titleOf(row),
         text: fresh ? pv.lastText : '',
         error: fresh ? pv.error : '',
         duration: fresh ? pv.duration : 0,
-      })
+      }
+
+      // host 可能已经用桌面卡片展示过同一轮；若是，就不要再画窗口内的卡。
+      const desktopShown = fresh ? await desktopOutcome(id, endedAt) : null
+      if (seq !== deliverySeq) return
+
+      if (desktopShown === true) {
+        hide()
+        beep(COPY[mode].sound)
+        return
+      }
+
+      if (desktopShown === null && !isForeground()) {
+        // 没有 bridge 可问时的兜底：DSH 不在前面，桌面卡片负责这次提醒。
+        hide()
+        beep(COPY[mode].sound)
+        return
+      }
+
+      show(payload)
     }
 
     function check() {
@@ -635,11 +712,9 @@ window.__ModuleLoader__.load({
       if (!row || row.running === true) return
       if (Date.now() - lastNotifyAt < 1200) return
       lastNotifyAt = Date.now()
-      try {
-        deliver(snapshot, id, row)
-      } catch (error) {
+      deliver(snapshot, id, row).catch((error) => {
         console.error('[dsh-task-pet] notify failed', error)
-      }
+      })
     }
 
     // ------------------------------------------------------------ 插件入口
