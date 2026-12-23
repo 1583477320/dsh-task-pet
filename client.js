@@ -292,11 +292,16 @@ window.__ModuleLoader__.load({
       close.addEventListener('click', () => hide())
       ghost.addEventListener('click', () => hide())
       primary.addEventListener('click', () => {
-        if (ui.sessionId && ctxRef && ctxRef.uiWorkspace && typeof ctxRef.uiWorkspace.openSession === 'function') {
+        if (ui.sessionId) {
           try {
-            ctxRef.uiWorkspace.openSession(ui.sessionId)
-          } catch {
-            /* 会话可能已经被关掉 */
+            const workspace = ctxRef && ctxRef.uiWorkspace
+            if (workspace && typeof workspace.openSession === 'function') {
+              workspace.openSession(ui.sessionId)
+            } else {
+              console.warn('[dsh-task-pet] uiWorkspace.openSession is unavailable')
+            }
+          } catch (error) {
+            console.error('[dsh-task-pet] open session failed', error)
           }
         }
         hide()
@@ -827,7 +832,7 @@ window.__ModuleLoader__.load({
 
     return {
       name: 'dsh-task-pet',
-      inject: ['sessions'],
+      inject: ['sessions', 'uiWorkspace'],
       apply,
     }
   },
